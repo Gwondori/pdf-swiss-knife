@@ -1,0 +1,139 @@
+pub(crate) mod core;
+pub(crate) mod logger;
+pub(crate) mod pdf;
+
+use pdf::controller::commands;
+
+use tauri::{AppHandle, Manager};
+
+#[cfg(desktop)]
+const MAIN_WINDOW_LABEL: &str = "main";
+const LOG_WINDOW_LABEL: &str = "log-viewer";
+
+// Set once the main window is destroyed. The log viewer then closes for real
+// instead of hiding.
+#[cfg(desktop)]
+static MAIN_WINDOW_DESTROYED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+fn test_rust_log() {
+    log::debug!("Rust debug 테스트");
+    log::info!("Rust info 테스트");
+    log::warn!("Rust warn 테스트");
+    log::error!("Rust error 테스트");
+}
+
+// Async on purpose: the first call creates the log viewer window, and
+// building a window from a sync command deadlocks on Windows (wry#583).
+#[tauri::command]
+async fn toggle_log_window(app: AppHandle) {
+    if let Some(window) = app.get_webview_window(LOG_WINDOW_LABEL) {
+        if window.is_visible().unwrap_or(false) {
+            let _ = window.hide();
+        } else {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        return;
+    }
+    // On mobile there is no second window, so the command does nothing.
+    // The frontend can call it unconditionally.
+    #[cfg(desktop)]
+    if let Err(e) = open_log_window(&app) {
+        log::warn!("log window open failed: {}", e);
+    }
+}
+
+// Creates the log viewer window on first use. Pre-creating it (hidden) in
+// setup put a second WebView2 on the startup path and kept the main window
+// blank for seconds on Windows.
+#[cfg(desktop)]
+fn open_log_window(app: &AppHandle) -> tauri::Result<()> {
+    use std::sync::atomic::Ordering;
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+    let log_window = WebviewWindowBuilder::new(app, LOG_WINDOW_LABEL, WebviewUrl::App("/log-viewer".into()))
+        .title("Log Viewer")
+        .inner_size(900.0, 550.0)
+        .build()?;
+
+    // Closing only hides the viewer while the app runs. Once the main window
+    // is gone, let it close naturally so WebView2 cleans up (avoids
+    // Chrome_WidgetWin unregister error on Windows).
+    let win = log_window.clone();
+    log_window.on_window_event(move |event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            if !MAIN_WINDOW_DESTROYED.load(Ordering::Relaxed) {
+                api.prevent_close();
+                let _ = win.hide();
+            }
+        }
+    });
+    Ok(())
+}
+
+// Ties the log viewer's lifetime to the main window: when the main window is
+// destroyed, signal shutdown and close the log viewer (if it was opened)
+// normally. The event loop then exits once both windows are destroyed,
+// without needing an explicit exit() call.
+#[cfg(desktop)]
+fn close_log_window_with_main(app: &tauri::App) {
+    use std::sync::atomic::Ordering;
+
+    let Some(main_window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
+        return;
+    };
+    let handle = app.handle().clone();
+    main_window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Destroyed = event {
+            MAIN_WINDOW_DESTROYED.store(true, Ordering::Relaxed);
+            if let Some(log_window) = handle.get_webview_window(LOG_WINDOW_LABEL) {
+                let _ = log_window.close();
+            }
+        }
+    });
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default();
+    // Desktop: save dialog for the log viewer's export (logger::export_logs).
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_dialog::init());
+    builder
+        .setup(|app| {
+            logger::init(app.handle().clone());
+
+            let log_dir = app.path().app_log_dir()?;
+            std::fs::create_dir_all(&log_dir)?;
+            let log_file = log_dir.join(format!("{}.log", app.package_info().name));
+            logger::setup(log_file)?;
+
+            #[cfg(desktop)]
+            close_log_window_with_main(app);
+
+            log::info!("Application started");
+            Ok(())
+        })
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            toggle_log_window,
+            test_rust_log,
+            logger::relay_log,
+            logger::get_log_buffer,
+            logger::export_logs,
+            commands::get_pdf_info,
+            commands::get_page_thumbnails,
+            commands::get_image_thumbnail,
+            commands::images_to_pdf,
+            commands::merge_pdfs,
+            commands::split_pdf,
+            commands::edit_pages,
+            commands::compress_pdf,
+            commands::encrypt_pdf,
+            commands::decrypt_pdf,
+            commands::pdf_to_images,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

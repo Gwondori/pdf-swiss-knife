@@ -1,0 +1,221 @@
+# PDF Swiss Knife
+
+Offline PDF toolbox built on Tauri 2 + React + Mantine. Every file is processed
+locally in the Rust backend; nothing is uploaded.
+
+## Features
+
+| Tool | Backend |
+|------|---------|
+| Images to PDF (one PDF, or one PDF per image; original size or A4 fit; rotate/reorder/delete) | `lopdf` + `image` (JPEG is embedded without re-encoding) |
+| Merge PDFs | `lopdf` (page composer) |
+| Split PDF (ranges, every N pages, each page) | `lopdf` (page composer) |
+| Edit pages (reorder, rotate, delete with thumbnails) | `lopdf` + `hayro` thumbnails |
+| Compress (lossless clean-up, 3 image downsampling presets) | `lopdf` + `image` |
+| Password (AES-256 encrypt, remove known password) | `lopdf` |
+| PDF to images (PNG/JPEG, DPI, page selection) | `hayro` (pure Rust rasterizer, no native DLL) |
+
+## Layout
+
+```
+src-tauri/src/
+  core/                 shared: AppError, file helpers, image encoding
+  pdf/                  PDF domain
+    model/dto.rs        IPC contracts (mirrored in src/types/dto.ts)
+    config.rs           tunable constants (A4 size, DPI limits, compression presets)
+    adapter/            PageRasterizer trait + hayro implementation
+    service/            one file per feature, unit tests inside each file
+    controller/         Tauri commands (run on the blocking pool)
+src/
+  components/ pages/ routers/ lib/ types/ i18n/ utils/
+```
+
+Rust module folders are lower case (`model/`, `service/` ...) because Rust module
+names must be snake_case.
+
+## Development
+
+```sh
+npm install
+npm run tauri dev       # run the app
+npm test                # frontend unit tests (vitest)
+npm run test:rust       # backend unit tests
+```
+
+Linux needs the usual Tauri system packages (`libwebkit2gtk-4.1-dev` etc.).
+Windows and macOS need nothing extra: the whole PDF stack is pure Rust.
+
+## Recommended IDE Setup
+
+- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+
+## Before shipping (not just `dev`)
+
+- **CSP**: `src-tauri/tauri.conf.json`'s `app.security.csp` ships as `null` (disabled) for dev convenience. Set an explicit policy before release — `tauri.conf.json` is strict JSON, so this can't be left as an inline comment.
+- **Rename**: use `npm run chprname -- <new-name>` (wraps `chnm.js`) rather than hand-editing `package.json`/`Cargo.toml`/`tauri.conf.json` — it keeps the Rust `[lib]` crate name, `main.rs`'s entry-point call, the logger's target filter, and the app bundle `identifier` all in sync in one pass. It also deletes the generated mobile projects under `src-tauri/gen/`, which carry the old name; the next build regenerates them.
+
+## Building for every platform
+
+`scripts/release.mjs` builds the installers, and uploads them to a Gitea release
+when asked to. One macOS machine can produce all five targets.
+
+| Target | How it is built | Speed on Apple Silicon |
+|--------|-----------------|------------------------|
+| macOS `.dmg` | natively | fast |
+| Windows `-setup.exe` | `cargo-xwin` cross build in a Linux container | fast (no emulation) |
+| Linux `.AppImage` | x86_64 Linux container | slow (emulated) |
+| Android `.apk` (unsigned) | natively, through the Android SDK/NDK | moderate |
+| iOS `.ipa` (unsigned) | natively, through Xcode | moderate |
+
+Windows is a cross build, so its container runs on the host architecture. An
+AppImage has to contain a real x86_64 binary, so that one cannot avoid emulation.
+
+```sh
+npm run release                          # the desktop bundle for this host
+npm run release -- --targets desktop     # macos, windows, linux
+npm run release -- --targets mobile      # android, ios
+npm run release -- --targets windows,android
+npm run release -- --all                 # everything this host can build
+```
+
+Nothing is published unless `--upload` says so, so the commands above only leave
+artifacts in `release/`.
+
+```sh
+export GITEA_TOKEN=...                   # Gitea > Settings > Applications
+npm run release -- --all --upload        # build everything and publish it
+npm run release -- --all --upload --no-build   # publish what is already built
+```
+
+### Options
+
+| Option | Meaning |
+|--------|---------|
+| `--targets <list>` | `macos`, `windows`, `linux`, `android`, `ios`, or the groups `desktop`, `mobile`, `all` |
+| `--all` | everything this host can build |
+| `--upload` | publish the artifacts to a Gitea release |
+| `--no-build` | publish artifacts that are already built |
+| `--tag <name>` | release tag (default: `v` + the `tauri.conf.json` version) |
+| `--docker-context <name>` | docker context for the container builds |
+| `--rebuild-image` | rebuild the container image |
+| `--notes-file <path>` | file to use as the release body |
+| `--draft` / `--prerelease` | mark the release accordingly |
+| `--allow-dirty` | continue with uncommitted changes |
+| `--force` | continue when the tag points at another commit |
+
+The options below `--no-build` only matter with `--upload`. Uploading stops on
+two conditions: uncommitted changes, and a tag that points at a different
+commit. Both would produce installers whose contents disagree. Neither check
+runs on a plain build, so building needs no repository and no remote at all.
+
+### Desktop: the container builds
+
+Have docker usable — colima, Docker Desktop or podman all work. A token is only
+needed for `--upload`, and then it has to carry the `write:repository` scope.
+
+colima normally does not share anything outside the home directory with its VM,
+so the source is streamed into the container as a tar on stdin and the artifacts
+come back on stdout instead of using bind mounts. The cargo registry and build
+output live in named docker volumes, so rebuilds stay fast. The
+volume and image names are derived from the `package.json` name, which means
+`npm run chprname` carries them over too (the old volumes stay behind; remove
+them with `docker volume rm`).
+
+On Apple Silicon, the emulated amd64 Linux build is far more reliable under
+Rosetta than under QEMU:
+
+```sh
+colima start --profile rosetta --vm-type vz --vz-rosetta --cpu 8 --memory 16 --disk 100
+npm run release -- --targets linux --docker-context colima-rosetta
+```
+
+`TAURI_RELEASE_DOCKER_CONTEXT` sets the same thing without the flag. If a build
+still breaks up under emulation, `CARGO_BUILD_JOBS=1` is forwarded into the
+container.
+
+Rosetta costs one workaround. `linuxdeploy`'s AppImage plugin is a static-pie
+binary, and Rosetta refuses to exec a static-pie ELF whose `EI_ABIVERSION` byte
+is not zero — which is exactly what the AppImage type-2 magic writes there, so
+the bundling step dies with `failed to run linuxdeploy` and no further detail.
+The image ships that plugin with the three magic bytes cleared, and the build
+clears them again on anything older left in the cache volume. The plugin behaves
+the same without them and the AppImage it produces is unaffected. `linuxdeploy`
+itself is dynamically linked and was never affected, which is what makes the
+failure look so arbitrary.
+
+Nothing is installed from npm inside the container. The image carries the Tauri
+CLI, which is the only thing the container needs from npm, and the frontend
+arrives already built, so no `package-lock.json` is read at any point. This is
+deliberate: the lockfile is not committed, and one written on another platform
+by an older npm is missing the Linux binaries the build would need. The CLI
+version is baked into the image, so `--rebuild-image` is what moves it.
+
+Cargo still reads `src-tauri/Cargo.lock` from the working tree when one is
+there. If it reports a lock file version it does not understand, the image's
+Rust is older than the host's, and `--rebuild-image` refreshes it.
+
+The Windows installer uses the Tauri default (`downloadBootstrapper`), so it
+needs internet on first install. Set `bundle.windows.webviewInstallMode` to
+`offlineInstaller` in `tauri.conf.json` to embed the WebView2 runtime instead —
+that makes the installer roughly 200MB larger.
+
+### Mobile: Android and iOS
+
+Both are built on the host, so the SDKs have to be there:
+
+- **Android** — `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) pointing at the SDK, an
+  NDK, and a JDK 17+. The newest NDK under `$ANDROID_HOME/ndk` is picked up
+  automatically; `NDK_HOME` overrides that.
+- **iOS** — Xcode, plus `brew install cocoapods` and `xcodegen`.
+
+`src-tauri/gen/android` and `src-tauri/gen/apple` are generated projects, not
+committed. The script runs `tauri android init` / `tauri ios init` when they are
+missing, so they can be deleted at any time to start over. Customising
+`AndroidManifest.xml` or `Info.plist` means committing the relevant file and
+removing it from `src-tauri/.gitignore`.
+
+Both artifacts are unsigned: the APK is `app-universal-release-unsigned.apk`
+(all four ABIs), and the IPA is built with `--no-sign`. They install by
+sideloading, not from the stores. For signed builds, add a keystore through
+`src-tauri/gen/android/keystore.properties` and set `APPLE_DEVELOPMENT_TEAM`
+(or `bundle > iOS > developmentTeam`), then drop `--no-sign` from
+`scripts/lib/targets.mjs`.
+
+Android package names cannot contain hyphens, so Tauri turns the bundle
+identifier into one that can: `com.my-app.app` becomes the `applicationId`
+`com.my_app.app`. Nothing to fix, but the two strings do differ.
+
+### Where the artifacts land
+
+Every platform drops its output somewhere else, so the script copies them all
+into `release/` and writes a `.sha256` next to each one.
+
+```
+release/
+    my-app_0.1.0_aarch64.dmg
+    my-app_0.1.0_x64-setup.exe
+    my-app_0.1.0_amd64.AppImage
+    my-app_0.1.0_android-universal.apk
+    my-app_0.1.0_ios-unsigned.ipa
+```
+
+`dist/` is deliberately not used for this: `frontendDist` points at it, so
+installers left there would end up inside the next build's binary.
+
+### Building on each OS directly
+
+The same command works without any container when run on the target OS.
+
+```sh
+npm run release
+```
+
+**Windows** — Visual Studio Build Tools with *Desktop development with C++*,
+Rust (MSVC toolchain), Node 20+.
+**Linux** — Ubuntu 22.04 / 24.04:
+
+```sh
+sudo apt install -y build-essential curl wget file patchelf \
+    libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev \
+    libayatana-appindicator3-dev
+```

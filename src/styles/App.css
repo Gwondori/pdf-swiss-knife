@@ -1,0 +1,27 @@
+.drop-zone {
+    cursor: pointer;
+    border-style: dashed;
+    border-width: 2px;
+    transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.drop-zone:hover,
+.drop-zone--active {
+    border-color: var(--mantine-primary-color-filled);
+    background-color: var(--mantine-primary-color-light);
+}
+
+.thumbnail-frame {
+    background-color: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6));
+    overflow: hidden;
+}
+
+.tool-card {
+    cursor: pointer;
+    transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.tool-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--mantine-shadow-md);
+}
