@@ -27,3 +27,6 @@ pub const THUMBNAIL_JPEG_QUALITY: u8 = 80;
 pub const COMPRESS_LOW: (u32, u8) = (2400, 85);
 pub const COMPRESS_MEDIUM: (u32, u8) = (1600, 72);
 pub const COMPRESS_HIGH: (u32, u8) = (1000, 55);
+
+// Bookmark levels read from a source. Deeper levels are cut, which also bounds the recursion.
+pub const MAX_OUTLINE_DEPTH: usize = 64;
