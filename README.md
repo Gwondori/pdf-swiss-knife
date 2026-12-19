@@ -10,10 +10,16 @@ locally in the Rust backend; nothing is uploaded.
 | Images to PDF (one PDF, or one PDF per image; original size or A4 fit; rotate/reorder/delete) | `lopdf` + `image` (JPEG is embedded without re-encoding) |
 | Merge PDFs | `lopdf` (page composer) |
 | Split PDF (ranges, every N pages, each page) | `lopdf` (page composer) |
-| Edit pages (reorder, rotate, delete with thumbnails) | `lopdf` + `hayro` thumbnails |
+| Edit pages (mix pages of several PDFs, reorder, rotate, delete, blank pages, interleave two scans) | `lopdf` + `hayro` thumbnails |
+| Watermark (text in any script or an image; position, size, opacity, rotation, page selection) | `lopdf` (text is drawn by the webview and embedded as an image) |
+| Page numbers (format, position, first number, page selection) | `lopdf` (base-14 Helvetica, so English letters, digits and symbols only) |
 | Compress (lossless clean-up, 3 image downsampling presets) | `lopdf` + `image` |
 | Password (AES-256 encrypt, remove known password) | `lopdf` |
 | PDF to images (PNG/JPEG, DPI, page selection) | `hayro` (pure Rust rasterizer, no native DLL) |
+
+Merge, split and edit keep bookmarks, links, form fields and the document info of the
+pages that stay. Watermark, page numbers, compress, password and PDF to images take
+several files at once.
 
 ## Layout
 
