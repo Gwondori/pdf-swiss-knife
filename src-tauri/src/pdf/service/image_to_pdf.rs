@@ -1,31 +1,20 @@
 // Image to PDF. Each image becomes one page; rotation is applied through the page
 // transform so JPEG data is embedded untouched.
-use std::io::Cursor;
 use std::path::Path;
 
-use image::{DynamicImage, ImageFormat as RasterFormat, ImageReader};
 use lopdf::content::{Content, Operation};
-use lopdf::{dictionary, Document, Object, ObjectId, Stream};
+use lopdf::{dictionary, Document, Object, Stream};
 
 use crate::core::error::{AppError, AppResult};
 use crate::core::fs_util::{file_stem_or, require_dir, unique_path};
-use crate::pdf::config::{
-    A4_HEIGHT_MM, A4_WIDTH_MM, MM_PER_INCH, OUTPUT_PDF_VERSION, PDF_EXTENSION, POINTS_PER_INCH, POINTS_PER_PIXEL,
-};
+use crate::pdf::config::{mm_to_points, A4_HEIGHT_MM, A4_WIDTH_MM, OUTPUT_PDF_VERSION, PDF_EXTENSION, POINTS_PER_PIXEL};
 use crate::pdf::model::dto::{ImageSource, ImageToPdfOutput, ImageToPdfRequest, OperationResult, PageSizeMode};
 use crate::pdf::service::document_io::save_compact;
+use crate::pdf::service::image_embed::embed_image_file;
 use crate::pdf::service::page_composer::normalize_rotation;
 
 const IMAGE_NAME: &str = "Im0";
 const DEFAULT_STEM: &str = "image";
-
-// JPEG markers used to read the component count from the frame header.
-const JPEG_MARKER_PREFIX: u8 = 0xFF;
-const JPEG_SOF_MARKERS: [u8; 13] = [0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF];
-const JPEG_STANDALONE_MARKERS: std::ops::RangeInclusive<u8> = 0xD0..=0xD9;
-const JPEG_SOF_COMPONENTS_OFFSET: usize = 7;
-const GRAY_COMPONENTS: u8 = 1;
-const RGB_COMPONENTS: u8 = 3;
 
 pub fn convert(request: &ImageToPdfRequest) -> AppResult<OperationResult> {
     if request.images.is_empty() {
@@ -62,7 +51,7 @@ pub fn build_document(images: &[ImageSource], page_size: &PageSizeMode) -> AppRe
 
     for image in images {
         let rotation = normalize_rotation(image.rotation)?;
-        let embedded = embed_image(&mut document, Path::new(&image.path))?;
+        let embedded = embed_image_file(&mut document, Path::new(&image.path))?;
         let layout = layout_page(embedded.width as f32, embedded.height as f32, rotation, page_size);
         let content = Content {
             operations: vec![
@@ -112,11 +101,10 @@ fn layout_page(width: f32, height: f32, rotation: i32, page_size: &PageSizeMode)
             (w, h, 0.0, 0.0, w, h)
         }
         PageSizeMode::A4Fit { margin_mm } => {
-            let to_points = |mm: f32| mm / MM_PER_INCH * POINTS_PER_INCH;
-            let (short, long) = (to_points(A4_WIDTH_MM), to_points(A4_HEIGHT_MM));
+            let (short, long) = (mm_to_points(A4_WIDTH_MM), mm_to_points(A4_HEIGHT_MM));
             // Landscape images get a landscape page.
             let (page_width, page_height) = if shown_width > shown_height { (long, short) } else { (short, long) };
-            let margin = to_points(margin_mm.max(0.0));
+            let margin = mm_to_points(margin_mm.max(0.0));
             let usable_width = (page_width - 2.0 * margin).max(1.0);
             let usable_height = (page_height - 2.0 * margin).max(1.0);
             let scale = (usable_width / shown_width).min(usable_height / shown_height);
@@ -132,110 +120,6 @@ fn layout_page(width: f32, height: f32, rotation: i32, page_size: &PageSizeMode)
         _ => [box_width, 0.0, 0.0, box_height, x, y],
     };
     PageLayout { page_width, page_height, matrix }
-}
-
-struct EmbeddedImage {
-    id: ObjectId,
-    width: u32,
-    height: u32,
-}
-
-fn embed_image(document: &mut Document, path: &Path) -> AppResult<EmbeddedImage> {
-    let bytes = std::fs::read(path)?;
-    let format = image::guess_format(&bytes)?;
-    if format == RasterFormat::Jpeg {
-        if let Some(embedded) = embed_jpeg_passthrough(document, &bytes)? {
-            return Ok(embedded);
-        }
-    }
-    let decoded = ImageReader::with_format(Cursor::new(bytes), format).decode()?;
-    Ok(embed_decoded(document, decoded))
-}
-
-// Embeds JPEG bytes as-is (DCTDecode) when the colour model maps directly to a PDF colour space.
-fn embed_jpeg_passthrough(document: &mut Document, bytes: &[u8]) -> AppResult<Option<EmbeddedImage>> {
-    let color_space = match jpeg_component_count(bytes) {
-        Some(GRAY_COMPONENTS) => "DeviceGray",
-        Some(RGB_COMPONENTS) => "DeviceRGB",
-        _ => return Ok(None),
-    };
-    let (width, height) = ImageReader::with_format(Cursor::new(bytes), RasterFormat::Jpeg).into_dimensions()?;
-    let dict = dictionary! {
-        "Type" => "XObject",
-        "Subtype" => "Image",
-        "Width" => width as i64,
-        "Height" => height as i64,
-        "ColorSpace" => color_space,
-        "BitsPerComponent" => 8,
-        "Filter" => "DCTDecode",
-    };
-    let id = document.add_object(Stream::new(dict, bytes.to_vec()).with_compression(false));
-    Ok(Some(EmbeddedImage { id, width, height }))
-}
-
-// Reads the number of colour components from the first SOF segment.
-fn jpeg_component_count(bytes: &[u8]) -> Option<u8> {
-    let mut position = 2;
-    while position + 4 <= bytes.len() {
-        if bytes[position] != JPEG_MARKER_PREFIX {
-            return None;
-        }
-        let marker = bytes[position + 1];
-        if JPEG_STANDALONE_MARKERS.contains(&marker) || marker == JPEG_MARKER_PREFIX {
-            position += if marker == JPEG_MARKER_PREFIX { 1 } else { 2 };
-            continue;
-        }
-        let length = u16::from_be_bytes([bytes[position + 2], bytes[position + 3]]) as usize;
-        if JPEG_SOF_MARKERS.contains(&marker) {
-            return bytes.get(position + JPEG_SOF_COMPONENTS_OFFSET + 2).copied();
-        }
-        position += 2 + length;
-    }
-    None
-}
-
-// Embeds a decoded image as Flate compressed samples, with alpha as a soft mask.
-fn embed_decoded(document: &mut Document, decoded: DynamicImage) -> EmbeddedImage {
-    let (width, height) = (decoded.width(), decoded.height());
-    let has_alpha = decoded.color().has_alpha();
-    let is_gray = !decoded.color().has_color();
-
-    let soft_mask = has_alpha.then(|| {
-        let alpha: Vec<u8> = decoded.to_luma_alpha8().pixels().map(|pixel| pixel.0[1]).collect();
-        add_flate_image(document, width, height, "DeviceGray", alpha, None)
-    });
-    let (color_space, samples) = if is_gray {
-        ("DeviceGray", decoded.to_luma8().into_raw())
-    } else {
-        ("DeviceRGB", decoded.to_rgb8().into_raw())
-    };
-    let id = add_flate_image(document, width, height, color_space, samples, soft_mask);
-    EmbeddedImage { id, width, height }
-}
-
-fn add_flate_image(
-    document: &mut Document,
-    width: u32,
-    height: u32,
-    color_space: &str,
-    samples: Vec<u8>,
-    soft_mask: Option<ObjectId>,
-) -> ObjectId {
-    let mut dict = dictionary! {
-        "Type" => "XObject",
-        "Subtype" => "Image",
-        "Width" => width as i64,
-        "Height" => height as i64,
-        "ColorSpace" => color_space,
-        "BitsPerComponent" => 8,
-    };
-    if let Some(mask_id) = soft_mask {
-        dict.set("SMask", mask_id);
-    }
-    let mut stream = Stream::new(dict, samples);
-    // Compression only fails for already filtered streams, which this one is not.
-    let _ = stream.compress();
-    document.add_object(stream)
 }
 
 #[cfg(test)]
@@ -270,16 +154,6 @@ mod tests {
         assert!((width / height - 2.0).abs() < 1e-3);
         assert!((x * 2.0 + width - layout.page_width).abs() < 1e-3);
         assert!((y * 2.0 + height - layout.page_height).abs() < 1e-3);
-    }
-
-    #[test]
-    fn reads_jpeg_component_count() {
-        let mut bytes = Vec::new();
-        RgbImage::from_pixel(4, 4, Rgb([1, 2, 3]))
-            .write_to(&mut Cursor::new(&mut bytes), RasterFormat::Jpeg)
-            .unwrap();
-        assert_eq!(jpeg_component_count(&bytes), Some(RGB_COMPONENTS));
-        assert_eq!(jpeg_component_count(b"not a jpeg"), None);
     }
 
     #[test]

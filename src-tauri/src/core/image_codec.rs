@@ -8,6 +8,7 @@ use image::{DynamicImage, ImageFormat};
 use crate::core::error::AppResult;
 
 pub const JPEG_MIME: &str = "image/jpeg";
+pub const PNG_MIME: &str = "image/png";
 
 pub fn encode_png(image: &DynamicImage) -> AppResult<Vec<u8>> {
     let mut bytes = Vec::new();

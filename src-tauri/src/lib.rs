@@ -130,6 +130,8 @@ pub fn run() {
             commands::merge_pdfs,
             commands::split_pdf,
             commands::edit_pages,
+            commands::add_watermark,
+            commands::add_page_numbers,
             commands::compress_pdf,
             commands::encrypt_pdf,
             commands::decrypt_pdf,

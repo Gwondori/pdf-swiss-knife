@@ -10,12 +10,14 @@ import type {
     MergeRequest,
     OperationResult,
     PageEditRequest,
+    PageNumberRequest,
     PageThumbnail,
     PageThumbnailRequest,
     PdfInfo,
     PdfSource,
     PdfToImageRequest,
     SplitRequest,
+    WatermarkRequest,
 } from "../types/dto";
 
 export const pdfApi = {
@@ -28,6 +30,8 @@ export const pdfApi = {
     mergePdfs: (request: MergeRequest) => invoke<OperationResult>("merge_pdfs", { request }),
     splitPdf: (request: SplitRequest) => invoke<OperationResult>("split_pdf", { request }),
     editPages: (request: PageEditRequest) => invoke<OperationResult>("edit_pages", { request }),
+    addWatermark: (request: WatermarkRequest) => invoke<OperationResult>("add_watermark", { request }),
+    addPageNumbers: (request: PageNumberRequest) => invoke<OperationResult>("add_page_numbers", { request }),
     compressPdf: (request: CompressRequest) => invoke<CompressResult>("compress_pdf", { request }),
     encryptPdf: (request: EncryptRequest) => invoke<OperationResult>("encrypt_pdf", { request }),
     decryptPdf: (request: DecryptRequest) => invoke<OperationResult>("decrypt_pdf", { request }),

@@ -222,7 +222,7 @@ fn page_annotation_ids(document: &Document, page: &Dictionary) -> Vec<ObjectId> 
 }
 
 // Copies a page dictionary and pulls inherited attributes down from its ancestors.
-fn flatten_page(document: &Document, page_id: ObjectId) -> AppResult<Dictionary> {
+pub fn flatten_page(document: &Document, page_id: ObjectId) -> AppResult<Dictionary> {
     let mut dict = document.get_dictionary(page_id)?.clone();
     let mut parent = dict.get(b"Parent").and_then(Object::as_reference).ok();
     let mut visited = vec![page_id];

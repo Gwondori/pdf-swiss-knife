@@ -3,6 +3,10 @@
 pub const POINTS_PER_INCH: f32 = 72.0;
 pub const MM_PER_INCH: f32 = 25.4;
 
+pub fn mm_to_points(mm: f32) -> f32 {
+    mm / MM_PER_INCH * POINTS_PER_INCH
+}
+
 // ISO 216 A4 in millimetres.
 pub const A4_WIDTH_MM: f32 = 210.0;
 pub const A4_HEIGHT_MM: f32 = 297.0;
@@ -30,3 +34,12 @@ pub const COMPRESS_HIGH: (u32, u8) = (1000, 55);
 
 // Bookmark levels read from a source. Deeper levels are cut, which also bounds the recursion.
 pub const MAX_OUTLINE_DEPTH: usize = 64;
+
+// Watermark width, as a share of the page width in percent.
+pub const MIN_WATERMARK_WIDTH_PERCENT: f32 = 1.0;
+pub const MAX_WATERMARK_WIDTH_PERCENT: f32 = 100.0;
+pub const MAX_OPACITY_PERCENT: f32 = 100.0;
+
+// Page numbers, in points.
+pub const MIN_PAGE_NUMBER_FONT_SIZE: f32 = 4.0;
+pub const MAX_PAGE_NUMBER_FONT_SIZE: f32 = 72.0;

@@ -42,6 +42,47 @@ export interface PageEditRequest {
     outputPath: string;
 }
 
+export type Anchor =
+    | "topLeft"
+    | "topCenter"
+    | "topRight"
+    | "middleLeft"
+    | "center"
+    | "middleRight"
+    | "bottomLeft"
+    | "bottomCenter"
+    | "bottomRight";
+
+// A text watermark is drawn into a PNG by the webview and sent as `png`.
+export type WatermarkImage = { kind: "file"; path: string } | { kind: "png"; dataBase64: string };
+
+export interface WatermarkRequest {
+    source: PdfSource;
+    image: WatermarkImage;
+    anchor: Anchor;
+    // Width of the watermark as a share of the page width.
+    widthPercent: number;
+    opacityPercent: number;
+    // Counter-clockwise.
+    rotationDegrees: number;
+    marginMm: number;
+    pages?: string;
+    outputPath: string;
+}
+
+export interface PageNumberRequest {
+    source: PdfSource;
+    // "{n}" becomes the page's number, "{total}" the last number.
+    template: string;
+    anchor: Anchor;
+    // In points.
+    fontSize: number;
+    marginMm: number;
+    startNumber: number;
+    pages?: string;
+    outputPath: string;
+}
+
 export type CompressLevel = "lossless" | "low" | "medium" | "high";
 
 export interface CompressRequest {
@@ -101,6 +142,9 @@ export interface CompressResult {
 export interface PageThumbnail {
     page: number;
     dataUrl: string;
+    // Size of the page as it is displayed, in points.
+    pageWidth: number;
+    pageHeight: number;
 }
 
 export type AppErrorCode = "io" | "pdf" | "image" | "invalidPassword" | "invalidArgument" | "render" | "task";

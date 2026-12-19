@@ -53,6 +53,31 @@ pub fn sample_document(prefix: &str, count: u32) -> Document {
     document
 }
 
+// Builds a document with `count` empty pages, each shown turned clockwise by `rotation` degrees.
+pub fn blank_document(count: u32, rotation: i64) -> Document {
+    let mut document = Document::with_version("1.5");
+    let pages_id = document.new_object_id();
+    let kids: Vec<Object> = (0..count)
+        .map(|_| {
+            document
+                .add_object(dictionary! {
+                    "Type" => "Page",
+                    "Parent" => pages_id,
+                    "MediaBox" => vec![0.into(), 0.into(), PAGE_WIDTH.into(), PAGE_HEIGHT.into()],
+                    "Rotate" => rotation,
+                })
+                .into()
+        })
+        .collect();
+    document.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => count as i64 }),
+    );
+    let catalog_id = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    document.trailer.set("Root", catalog_id);
+    document
+}
+
 pub fn write_sample(path: &Path, prefix: &str, count: u32) {
     sample_document(prefix, count).save(path).unwrap();
 }

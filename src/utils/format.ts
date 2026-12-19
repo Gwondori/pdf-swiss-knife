@@ -20,6 +20,10 @@ export function savedPercent(original: number, compressed: number): number {
     return Math.max(0, Math.round((1 - compressed / original) * 100));
 }
 
+export function clamp(value: number, min: number, max: number): number {
+    return Math.min(Math.max(value, min), max);
+}
+
 // Rotation helpers in clockwise degrees.
 const RIGHT_ANGLE = 90;
 const FULL_TURN = 360;

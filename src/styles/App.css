@@ -33,3 +33,19 @@
     background-color: var(--mantine-color-white);
     border: 1px dashed var(--mantine-color-gray-5);
 }
+
+/* First page of a file with the watermark or the page number drawn over it. */
+.stamp-preview {
+    position: relative;
+    overflow: hidden;
+    background-color: var(--mantine-color-white);
+    border: 1px solid light-dark(var(--mantine-color-gray-4), var(--mantine-color-dark-4));
+}
+
+.stamp-preview img,
+.stamp-preview svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}

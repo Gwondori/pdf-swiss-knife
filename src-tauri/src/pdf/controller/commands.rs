@@ -5,10 +5,10 @@ use crate::core::error::{AppError, AppResult};
 use crate::core::fs_util::free_output_path;
 use crate::pdf::model::dto::{
     CompressRequest, CompressResult, DecryptRequest, EncryptRequest, ImageToPdfRequest, MergeRequest,
-    OperationResult, PageEditRequest, PageThumbnail, PageThumbnailRequest, PdfInfo, PdfSource, PdfToImageRequest,
-    SplitRequest,
+    OperationResult, PageEditRequest, PageNumberRequest, PageThumbnail, PageThumbnailRequest, PdfInfo, PdfSource,
+    PdfToImageRequest, SplitRequest, WatermarkRequest,
 };
-use crate::pdf::service::{compress, image_to_pdf, inspect, organize, render, security, thumbnail};
+use crate::pdf::service::{compress, image_to_pdf, inspect, organize, render, security, stamp, thumbnail};
 
 async fn run_blocking<T, F>(name: &'static str, task: F) -> AppResult<T>
 where
@@ -69,6 +69,16 @@ pub async fn split_pdf(request: SplitRequest) -> AppResult<OperationResult> {
 #[tauri::command]
 pub async fn edit_pages(request: PageEditRequest) -> AppResult<OperationResult> {
     run_blocking("edit_pages", move || organize::edit_pages(&request)).await
+}
+
+#[tauri::command]
+pub async fn add_watermark(request: WatermarkRequest) -> AppResult<OperationResult> {
+    run_blocking("add_watermark", move || stamp::add_watermark(&request)).await
+}
+
+#[tauri::command]
+pub async fn add_page_numbers(request: PageNumberRequest) -> AppResult<OperationResult> {
+    run_blocking("add_page_numbers", move || stamp::add_page_numbers(&request)).await
 }
 
 #[tauri::command]

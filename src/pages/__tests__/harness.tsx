@@ -22,7 +22,7 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
     get_pdf_info: () => ({ pageCount: 2, encrypted: false, needsPassword: false, fileSize: 1000 }),
     get_page_thumbnails: (args) => {
         const request = args.request as { pages: number[] };
-        return request.pages.map((page) => ({ page, dataUrl: "data:image/jpeg;base64,AA==" }));
+        return request.pages.map((page) => ({ page, dataUrl: "data:image/jpeg;base64,AA==", pageWidth: 200, pageHeight: 300 }));
     },
     unique_output_path: (args) => `${args.directory}/${args.stem}.${args.extension}`,
 };

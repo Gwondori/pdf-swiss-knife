@@ -161,6 +161,70 @@ pub struct PdfToImageRequest {
     pub output_dir: String,
 }
 
+// Where a stamp sits on the page as the reader sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Anchor {
+    TopLeft,
+    TopCenter,
+    TopRight,
+    MiddleLeft,
+    Center,
+    MiddleRight,
+    BottomLeft,
+    BottomCenter,
+    BottomRight,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum WatermarkImage {
+    // An image file such as a logo, a seal or a scanned signature.
+    File { path: String },
+    // PNG bytes, base64 encoded. The frontend draws text watermarks this way, so any script
+    // and font works without embedding a font in the PDF.
+    #[serde(rename_all = "camelCase")]
+    Png { data_base64: String },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatermarkRequest {
+    pub source: PdfSource,
+    pub image: WatermarkImage,
+    pub anchor: Anchor,
+    // Width of the watermark as a share of the page width, in percent.
+    pub width_percent: f32,
+    // 0 is invisible, 100 hides what is underneath.
+    pub opacity_percent: f32,
+    // Counter-clockwise degrees.
+    pub rotation_degrees: f32,
+    // Distance from the page edges the anchor touches, in millimetres.
+    pub margin_mm: f32,
+    // Page selection such as "1-3,5". Empty or missing means every page.
+    #[serde(default)]
+    pub pages: Option<String>,
+    pub output_path: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageNumberRequest {
+    pub source: PdfSource,
+    // Text printed on each page. "{n}" becomes the page's number, "{total}" the last number.
+    pub template: String,
+    pub anchor: Anchor,
+    // In points.
+    pub font_size: f32,
+    pub margin_mm: f32,
+    // Number printed on the first numbered page.
+    pub start_number: u32,
+    // Pages that get a number, such as "2-". Empty or missing means every page.
+    #[serde(default)]
+    pub pages: Option<String>,
+    pub output_path: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageThumbnailRequest {
@@ -198,6 +262,9 @@ pub struct CompressResult {
 pub struct PageThumbnail {
     pub page: u32,
     pub data_url: String,
+    // Size of the page as it is displayed, in points.
+    pub page_width: f32,
+    pub page_height: f32,
 }
 
 #[cfg(test)]
@@ -228,6 +295,18 @@ mod tests {
         assert!(matches!(request.pages[0], PageOperation::Source { source: 1, page: 2, rotation: 90 }));
         assert!(matches!(request.pages[1], PageOperation::Blank));
         assert!(matches!(request.pages[2], PageOperation::Source { source: 0, page: 1, rotation: 0 }));
+    }
+
+    #[test]
+    fn deserializes_watermark_requests() {
+        let request: WatermarkRequest = serde_json::from_str(
+            r#"{"source":{"path":"a.pdf"},"image":{"kind":"png","dataBase64":"AAAA"},"anchor":"bottomRight",
+                "widthPercent":40,"opacityPercent":30,"rotationDegrees":45,"marginMm":10,"outputPath":"o.pdf"}"#,
+        )
+        .unwrap();
+        assert!(matches!(request.image, WatermarkImage::Png { ref data_base64 } if data_base64 == "AAAA"));
+        assert_eq!(request.anchor, Anchor::BottomRight);
+        assert!(request.pages.is_none());
     }
 
     #[test]
