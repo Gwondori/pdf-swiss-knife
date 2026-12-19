@@ -22,8 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-package-lock.json
-src-tauri/Cargo.lock
 
 # Release artifacts gathered by scripts/release.mjs
 release
