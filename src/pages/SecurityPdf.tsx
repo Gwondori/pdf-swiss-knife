@@ -1,82 +1,72 @@
 import { useState } from "react";
-import { Alert, Button, Checkbox, Group, PasswordInput, Stack, Tabs, Text } from "@mantine/core";
+import { Alert, Checkbox, PasswordInput, Stack, Tabs, Text } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 
-import PdfPicker, { LoadedPdf } from "../components/PdfPicker";
+import FailureList from "../components/FailureList";
+import PdfItemList from "../components/PdfItemList";
 import ResultPanel from "../components/ResultPanel";
+import RunBar from "../components/RunBar";
 import ToolPage from "../components/ToolPage";
 import { pdfApi } from "../lib/api";
-import { PDF_EXTENSIONS, pickSavePath } from "../lib/dialogs";
-import { useTask } from "../lib/useTask";
-import { suggestName } from "../utils/path";
+import { pickOutputTarget } from "../lib/outputTarget";
+import { PdfItem, toSource } from "../lib/pdfItems";
+import { BatchFailure, useBatchTask } from "../lib/useBatchTask";
+import { usePdfItems } from "../lib/usePdfItems";
+import type { OperationResult } from "../types/dto";
+import { baseName } from "../utils/path";
 
 type SecurityTab = "encrypt" | "decrypt";
 
 function SecurityPdf() {
     const { t } = useTranslation();
-    const { busy, run } = useTask();
+    const { busy, progress, run } = useBatchTask();
+    const list = usePdfItems();
     const [tab, setTab] = useState<SecurityTab>("encrypt");
-    const [pdf, setPdf] = useState<LoadedPdf | null>(null);
     const [userPassword, setUserPassword] = useState("");
     const [ownerPassword, setOwnerPassword] = useState("");
     const [allowPrint, setAllowPrint] = useState(true);
     const [allowCopy, setAllowCopy] = useState(false);
     const [allowModify, setAllowModify] = useState(false);
     const [outputs, setOutputs] = useState<string[]>([]);
+    const [failures, setFailures] = useState<BatchFailure[]>([]);
 
     const changeTab = (value: string | null) => {
         setTab((value as SecurityTab) ?? "encrypt");
-        setPdf(null);
+        list.clear();
         setOutputs([]);
+        setFailures([]);
     };
 
-    const saveAs = (suffix: string) =>
-        pickSavePath(suggestName(pdf?.source.path ?? "", suffix, PDF_EXTENSIONS[0]), t("common.pdfFilter"), PDF_EXTENSIONS);
+    const runForEach = async (name: string, suffix: string, task: (item: PdfItem, outputPath: string) => Promise<OperationResult>) => {
+        const resolveOutput = await pickOutputTarget(list.usable.map((item) => item.path), suffix, t);
+        if (!resolveOutput) {
+            return;
+        }
+        const result = await run(name, list.usable, async (item) => task(item, await resolveOutput(item.path)));
+        setOutputs(result.values.flatMap((value) => value.outputPaths));
+        setFailures(result.failures);
+    };
 
-    const handleEncrypt = async () => {
-        if (!pdf) {
-            return;
-        }
-        const outputPath = await saveAs(t("security.encryptSuffix"));
-        if (!outputPath) {
-            return;
-        }
-        const result = await run(
-            t("security.encryptTab"),
-            () =>
-                pdfApi.encryptPdf({
-                    source: pdf.source,
-                    userPassword,
-                    ownerPassword: ownerPassword || undefined,
-                    allowPrint,
-                    allowCopy,
-                    allowModify,
-                    outputPath,
-                }),
-            (value) => t("common.savedFiles", { count: value.outputPaths.length }),
+    const handleEncrypt = () =>
+        runForEach(t("security.encryptTab"), t("security.encryptSuffix"), (item, outputPath) =>
+            pdfApi.encryptPdf({
+                source: toSource(item),
+                userPassword,
+                ownerPassword: ownerPassword || undefined,
+                allowPrint,
+                allowCopy,
+                allowModify,
+                outputPath,
+            }),
         );
-        if (result) {
-            setOutputs(result.outputPaths);
-        }
-    };
 
-    const handleDecrypt = async () => {
-        if (!pdf) {
-            return;
-        }
-        const outputPath = await saveAs(t("security.decryptSuffix"));
-        if (!outputPath) {
-            return;
-        }
-        const result = await run(
-            t("security.decryptTab"),
-            () => pdfApi.decryptPdf({ source: pdf.source, outputPath }),
-            (value) => t("common.savedFiles", { count: value.outputPaths.length }),
+    const handleDecrypt = () =>
+        runForEach(t("security.decryptTab"), t("security.decryptSuffix"), (item, outputPath) =>
+            pdfApi.decryptPdf({ source: toSource(item), outputPath }),
         );
-        if (result) {
-            setOutputs(result.outputPaths);
-        }
-    };
+
+    // Removing a password only makes sense for files that have one.
+    const notEncrypted = list.usable.filter((item) => item.info && !item.info.needsPassword && !item.info.encrypted);
 
     return (
         <ToolPage title={t("tools.security.name")} description={t("tools.security.description")}>
@@ -85,66 +75,61 @@ function SecurityPdf() {
                     <Tabs.Tab value="encrypt">{t("security.encryptTab")}</Tabs.Tab>
                     <Tabs.Tab value="decrypt">{t("security.decryptTab")}</Tabs.Tab>
                 </Tabs.List>
-
-                <Tabs.Panel value="encrypt" pt="md">
-                    <Stack gap="md">
-                        <PdfPicker value={pdf} onChange={setPdf} />
-                        <PasswordInput
-                            label={t("security.userPassword")}
-                            value={userPassword}
-                            onChange={(event) => setUserPassword(event.currentTarget.value)}
-                            maw={400}
-                            required
-                        />
-                        <PasswordInput
-                            label={t("security.ownerPassword")}
-                            description={t("security.ownerHint")}
-                            value={ownerPassword}
-                            onChange={(event) => setOwnerPassword(event.currentTarget.value)}
-                            maw={400}
-                        />
-                        <Stack gap="xs">
-                            <Checkbox
-                                label={t("security.allowPrint")}
-                                checked={allowPrint}
-                                onChange={(event) => setAllowPrint(event.currentTarget.checked)}
-                            />
-                            <Checkbox
-                                label={t("security.allowCopy")}
-                                checked={allowCopy}
-                                onChange={(event) => setAllowCopy(event.currentTarget.checked)}
-                            />
-                            <Checkbox
-                                label={t("security.allowModify")}
-                                checked={allowModify}
-                                onChange={(event) => setAllowModify(event.currentTarget.checked)}
-                            />
-                        </Stack>
-                        <Group>
-                            <Button onClick={handleEncrypt} loading={busy} disabled={!pdf || userPassword.length === 0}>
-                                {t("common.run")}
-                            </Button>
-                        </Group>
-                    </Stack>
-                </Tabs.Panel>
-
-                <Tabs.Panel value="decrypt" pt="md">
-                    <Stack gap="md">
-                        <PdfPicker value={pdf} onChange={setPdf} />
-                        {pdf && !pdf.info.encrypted && (
-                            <Alert color="yellow">
-                                <Text size="sm">{t("security.notEncrypted")}</Text>
-                            </Alert>
-                        )}
-                        <Group>
-                            <Button onClick={handleDecrypt} loading={busy} disabled={!pdf || !pdf.info.encrypted}>
-                                {t("common.run")}
-                            </Button>
-                        </Group>
-                    </Stack>
-                </Tabs.Panel>
             </Tabs>
+            <PdfItemList list={list} />
+
+            {tab === "encrypt" && (
+                <Stack gap="md">
+                    <PasswordInput
+                        label={t("security.userPassword")}
+                        value={userPassword}
+                        onChange={(event) => setUserPassword(event.currentTarget.value)}
+                        maw={400}
+                        required
+                    />
+                    <PasswordInput
+                        label={t("security.ownerPassword")}
+                        description={t("security.ownerHint")}
+                        value={ownerPassword}
+                        onChange={(event) => setOwnerPassword(event.currentTarget.value)}
+                        maw={400}
+                    />
+                    <Stack gap="xs">
+                        <Checkbox
+                            label={t("security.allowPrint")}
+                            checked={allowPrint}
+                            onChange={(event) => setAllowPrint(event.currentTarget.checked)}
+                        />
+                        <Checkbox
+                            label={t("security.allowCopy")}
+                            checked={allowCopy}
+                            onChange={(event) => setAllowCopy(event.currentTarget.checked)}
+                        />
+                        <Checkbox
+                            label={t("security.allowModify")}
+                            checked={allowModify}
+                            onChange={(event) => setAllowModify(event.currentTarget.checked)}
+                        />
+                    </Stack>
+                    <RunBar onRun={handleEncrypt} busy={busy} disabled={!list.ready || userPassword.length === 0} progress={progress} />
+                </Stack>
+            )}
+
+            {tab === "decrypt" && (
+                <Stack gap="md">
+                    {notEncrypted.length > 0 && (
+                        <Alert color="yellow">
+                            <Text size="sm">
+                                {t("security.notEncrypted", { names: notEncrypted.map((item) => baseName(item.path)).join(", ") })}
+                            </Text>
+                        </Alert>
+                    )}
+                    <RunBar onRun={handleDecrypt} busy={busy} disabled={!list.ready || notEncrypted.length > 0} progress={progress} />
+                </Stack>
+            )}
+
             <ResultPanel paths={outputs} />
+            <FailureList failures={failures} />
         </ToolPage>
     );
 }

@@ -19,6 +19,8 @@ import type {
 } from "../types/dto";
 
 export const pdfApi = {
+    uniqueOutputPath: (directory: string, stem: string, extension: string) =>
+        invoke<string>("unique_output_path", { directory, stem, extension }),
     getPdfInfo: (source: PdfSource) => invoke<PdfInfo>("get_pdf_info", { source }),
     getPageThumbnails: (request: PageThumbnailRequest) => invoke<PageThumbnail[]>("get_page_thumbnails", { request }),
     getImageThumbnail: (path: string, maxWidth: number) => invoke<string>("get_image_thumbnail", { path, maxWidth }),

@@ -2,13 +2,17 @@ import { useState } from "react";
 import { Button, Group, NumberInput, SegmentedControl, Stack, Text, TextInput } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 
-import PdfPicker, { LoadedPdf } from "../components/PdfPicker";
+import FailureList from "../components/FailureList";
+import PdfItemList from "../components/PdfItemList";
 import ResultPanel from "../components/ResultPanel";
+import RunBar from "../components/RunBar";
 import ToolPage from "../components/ToolPage";
 import { pdfApi } from "../lib/api";
 import { DEFAULT_RENDER_DPI, DPI_PRESETS, MAX_RENDER_DPI, MIN_RENDER_DPI } from "../lib/constants";
 import { pickDirectory } from "../lib/dialogs";
-import { useTask } from "../lib/useTask";
+import { toSource } from "../lib/pdfItems";
+import { BatchFailure, useBatchTask } from "../lib/useBatchTask";
+import { usePdfItems } from "../lib/usePdfItems";
 import type { ImageFormat } from "../types/dto";
 
 const FORMATS: { value: ImageFormat; label: string }[] = [
@@ -18,34 +22,29 @@ const FORMATS: { value: ImageFormat; label: string }[] = [
 
 function PdfToImage() {
     const { t } = useTranslation();
-    const { busy, run } = useTask();
-    const [pdf, setPdf] = useState<LoadedPdf | null>(null);
+    const { busy, progress, run } = useBatchTask();
+    const list = usePdfItems();
     const [format, setFormat] = useState<ImageFormat>("png");
     const [dpi, setDpi] = useState<number>(DEFAULT_RENDER_DPI);
     const [pages, setPages] = useState("");
     const [outputs, setOutputs] = useState<string[]>([]);
+    const [failures, setFailures] = useState<BatchFailure[]>([]);
 
     const handleRun = async () => {
-        if (!pdf) {
-            return;
-        }
         const outputDir = await pickDirectory(t("common.chooseFolder"));
         if (!outputDir) {
             return;
         }
-        const result = await run(
-            t("tools.pdfToImage.name"),
-            () => pdfApi.pdfToImages({ source: pdf.source, dpi, format, pages: pages.trim() || undefined, outputDir }),
-            (value) => t("common.savedFiles", { count: value.outputPaths.length }),
+        const result = await run(t("tools.pdfToImage.name"), list.usable, (item) =>
+            pdfApi.pdfToImages({ source: toSource(item), dpi, format, pages: pages.trim() || undefined, outputDir }),
         );
-        if (result) {
-            setOutputs(result.outputPaths);
-        }
+        setOutputs(result.values.flatMap((value) => value.outputPaths));
+        setFailures(result.failures);
     };
 
     return (
         <ToolPage title={t("tools.pdfToImage.name")} description={t("tools.pdfToImage.description")}>
-            <PdfPicker value={pdf} onChange={setPdf} />
+            <PdfItemList list={list} />
             <Stack gap="sm">
                 <Text fw={500}>{t("pdfToImage.format")}</Text>
                 <SegmentedControl value={format} onChange={(value) => setFormat(value as ImageFormat)} data={FORMATS} maw={240} />
@@ -72,12 +71,9 @@ function PdfToImage() {
                     maw={400}
                 />
             </Stack>
-            <Group>
-                <Button onClick={handleRun} loading={busy} disabled={!pdf}>
-                    {t("common.run")}
-                </Button>
-            </Group>
+            <RunBar onRun={handleRun} busy={busy} disabled={!list.ready} progress={progress} />
             <ResultPanel paths={outputs} />
+            <FailureList failures={failures} />
         </ToolPage>
     );
 }

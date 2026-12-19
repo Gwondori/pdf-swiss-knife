@@ -122,6 +122,7 @@ pub fn run() {
             logger::relay_log,
             logger::get_log_buffer,
             logger::export_logs,
+            commands::unique_output_path,
             commands::get_pdf_info,
             commands::get_page_thumbnails,
             commands::get_image_thumbnail,

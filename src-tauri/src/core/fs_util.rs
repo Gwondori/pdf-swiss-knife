@@ -31,6 +31,16 @@ pub fn require_dir(dir: &Path) -> AppResult<()> {
     }
 }
 
+// Picks a free `<dir>/<stem>.<ext>` for an output whose name the user did not type. The stem
+// has to be a plain file name, so the result always stays inside the directory.
+pub fn free_output_path(dir: &Path, stem: &str, extension: &str) -> AppResult<PathBuf> {
+    require_dir(dir)?;
+    if Path::new(stem).file_name().and_then(|name| name.to_str()) != Some(stem) {
+        return Err(AppError::InvalidArgument(format!("not a file name: {stem}")));
+    }
+    Ok(unique_path(dir, stem, extension))
+}
+
 // Number of digits needed to print `count`, used to zero-pad output file indexes.
 pub fn index_width(count: usize) -> usize {
     count.max(1).to_string().len()
@@ -65,6 +75,15 @@ mod tests {
         assert_eq!(index_width(9), 1);
         assert_eq!(index_width(10), 2);
         assert_eq!(index_width(250), 3);
+    }
+
+    #[test]
+    fn free_output_path_stays_inside_the_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(free_output_path(dir.path(), "a_locked", "pdf").unwrap(), dir.path().join("a_locked.pdf"));
+        assert!(free_output_path(dir.path(), "../escape", "pdf").is_err());
+        assert!(free_output_path(dir.path(), "sub/name", "pdf").is_err());
+        assert!(free_output_path(&dir.path().join("missing"), "a", "pdf").is_err());
     }
 
     #[test]

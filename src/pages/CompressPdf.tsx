@@ -1,54 +1,56 @@
 import { useState } from "react";
-import { Button, Group, Radio, Stack, Text } from "@mantine/core";
+import { Radio, Stack, Text } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 
-import PdfPicker, { LoadedPdf } from "../components/PdfPicker";
+import FailureList from "../components/FailureList";
+import PdfItemList from "../components/PdfItemList";
 import ResultPanel from "../components/ResultPanel";
+import RunBar from "../components/RunBar";
 import ToolPage from "../components/ToolPage";
 import { pdfApi } from "../lib/api";
-import { PDF_EXTENSIONS, pickSavePath } from "../lib/dialogs";
-import { useTask } from "../lib/useTask";
+import { pickOutputTarget } from "../lib/outputTarget";
+import { toSource } from "../lib/pdfItems";
+import { BatchFailure, useBatchTask } from "../lib/useBatchTask";
+import { usePdfItems } from "../lib/usePdfItems";
 import type { CompressLevel, CompressResult } from "../types/dto";
 import { formatBytes, savedPercent } from "../utils/format";
-import { suggestName } from "../utils/path";
 
 const LEVELS: CompressLevel[] = ["lossless", "low", "medium", "high"];
 
 function CompressPdf() {
     const { t } = useTranslation();
-    const { busy, run } = useTask();
-    const [pdf, setPdf] = useState<LoadedPdf | null>(null);
+    const { busy, progress, run } = useBatchTask();
+    const list = usePdfItems();
     const [level, setLevel] = useState<CompressLevel>("medium");
-    const [result, setResult] = useState<CompressResult | null>(null);
+    const [results, setResults] = useState<CompressResult[]>([]);
+    const [failures, setFailures] = useState<BatchFailure[]>([]);
 
-    const summary = (value: CompressResult) =>
-        t("compress.result", {
-            original: formatBytes(value.originalSize),
-            compressed: formatBytes(value.compressedSize),
-            percent: savedPercent(value.originalSize, value.compressedSize),
+    // Sizes are added up, so a batch reports what it saved in total.
+    const summary = (values: CompressResult[]) => {
+        const original = values.reduce((total, value) => total + value.originalSize, 0);
+        const compressed = values.reduce((total, value) => total + value.compressedSize, 0);
+        return t("compress.result", {
+            original: formatBytes(original),
+            compressed: formatBytes(compressed),
+            percent: savedPercent(original, compressed),
         });
+    };
 
     const handleRun = async () => {
-        if (!pdf) {
+        const resolveOutput = await pickOutputTarget(list.usable.map((item) => item.path), t("compress.suffix"), t);
+        if (!resolveOutput) {
             return;
         }
-        const outputPath = await pickSavePath(
-            suggestName(pdf.source.path, t("compress.suffix"), PDF_EXTENSIONS[0]),
-            t("common.pdfFilter"),
-            PDF_EXTENSIONS,
+        const result = await run(t("tools.compress.name"), list.usable, async (item) =>
+            pdfApi.compressPdf({ source: toSource(item), level, outputPath: await resolveOutput(item.path) }),
         );
-        if (!outputPath) {
-            return;
-        }
-        const value = await run(t("tools.compress.name"), () => pdfApi.compressPdf({ source: pdf.source, level, outputPath }), summary);
-        if (value) {
-            setResult(value);
-        }
+        setResults(result.values);
+        setFailures(result.failures);
     };
 
     return (
         <ToolPage title={t("tools.compress.name")} description={t("tools.compress.description")}>
-            <PdfPicker value={pdf} onChange={setPdf} />
+            <PdfItemList list={list} />
             <Radio.Group label={t("compress.level")} value={level} onChange={(value) => setLevel(value as CompressLevel)}>
                 <Stack gap="xs" mt="xs">
                     {LEVELS.map((entry) => (
@@ -69,12 +71,9 @@ function CompressPdf() {
                     ))}
                 </Stack>
             </Radio.Group>
-            <Group>
-                <Button onClick={handleRun} loading={busy} disabled={!pdf}>
-                    {t("common.run")}
-                </Button>
-            </Group>
-            {result && <ResultPanel paths={[result.outputPath]} detail={summary(result)} />}
+            <RunBar onRun={handleRun} busy={busy} disabled={!list.ready} progress={progress} />
+            {results.length > 0 && <ResultPanel paths={results.map((value) => value.outputPath)} detail={summary(results)} />}
+            <FailureList failures={failures} />
         </ToolPage>
     );
 }

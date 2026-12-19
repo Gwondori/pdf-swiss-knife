@@ -3,7 +3,7 @@ import { pdfApi } from "./api";
 import { THUMBNAIL_WIDTH } from "./constants";
 import { newId } from "./ids";
 import { logger } from "./logger";
-import type { PdfInfo } from "../types/dto";
+import type { PdfInfo, PdfSource } from "../types/dto";
 
 export interface PdfItem {
     id: string;
@@ -20,9 +20,13 @@ export function createPdfItems(paths: string[]): PdfItem[] {
     return paths.map((path) => ({ id: newId(), path }));
 }
 
+export function toSource(item: PdfItem): PdfSource {
+    return { path: item.path, password: item.password };
+}
+
 // Resolves the item's info and thumbnail. A wrong or missing password leaves needsPassword set.
 export async function loadPdfItem(item: PdfItem): Promise<PdfItem> {
-    const source = { path: item.path, password: item.password };
+    const source = toSource(item);
     const info = await pdfApi.getPdfInfo(source);
     if (info.needsPassword) {
         return { ...item, info, thumbnail: undefined };

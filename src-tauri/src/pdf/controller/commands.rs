@@ -2,6 +2,7 @@
 use std::path::PathBuf;
 
 use crate::core::error::{AppError, AppResult};
+use crate::core::fs_util::free_output_path;
 use crate::pdf::model::dto::{
     CompressRequest, CompressResult, DecryptRequest, EncryptRequest, ImageToPdfRequest, MergeRequest,
     OperationResult, PageEditRequest, PageThumbnail, PageThumbnailRequest, PdfInfo, PdfSource, PdfToImageRequest,
@@ -23,6 +24,16 @@ where
         log::error!("{name} failed: {error}");
     }
     result
+}
+
+// Name for an output written into a folder, as batch runs do. Never names an existing file.
+#[tauri::command]
+pub async fn unique_output_path(directory: String, stem: String, extension: String) -> AppResult<String> {
+    run_blocking("unique_output_path", move || {
+        let path = free_output_path(&PathBuf::from(directory), &stem, &extension)?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
 }
 
 #[tauri::command]
