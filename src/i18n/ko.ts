@@ -14,7 +14,7 @@ const ko: Messages = {
         imageToPdf: { name: "이미지 → PDF", description: "사진과 스캔본을 PDF 하나로, 또는 이미지마다 PDF로 만듭니다." },
         merge: { name: "PDF 병합", description: "여러 PDF를 원하는 순서대로 하나로 합칩니다." },
         split: { name: "PDF 분할", description: "페이지 범위, N쪽 단위, 한 쪽씩 PDF를 나눕니다." },
-        pages: { name: "페이지 편집", description: "드래그로 순서를 바꾸고, 회전하고, 삭제합니다." },
+        pages: { name: "페이지 편집", description: "여러 PDF의 페이지를 섞고, 순서 변경·회전·삭제·빈 페이지 삽입을 합니다." },
         compress: { name: "PDF 압축", description: "구조 정리와 이미지 다운샘플링으로 용량을 줄입니다." },
         security: { name: "암호", description: "AES-256으로 암호를 걸거나, 알고 있는 암호를 해제합니다." },
         pdfToImage: { name: "PDF → 이미지", description: "페이지를 PNG 또는 JPEG 파일로 내보냅니다." },
@@ -75,6 +75,12 @@ const ko: Messages = {
     pages: {
         hint: "드래그로 순서를 바꾸세요. 삭제한 페이지는 저장 파일에서 빠집니다.",
         restore: "전부 되돌리기",
+        blank: "빈 페이지",
+        insertBlank: "이 뒤에 빈 페이지 삽입",
+        interleave: "교차 배치",
+        interleaveHint: "A 파일은 앞면, B 파일은 뒷면",
+        interleaveForward: "A1, B1, A2, B2 ...",
+        interleaveReversed: "A1, B 마지막, A2 ... (뒷면을 역순으로 스캔)",
         suffix: "edited",
     },
     compress: {

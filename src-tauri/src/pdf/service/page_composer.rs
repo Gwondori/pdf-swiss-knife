@@ -20,6 +20,9 @@ const INHERITABLE_KEYS: [&[u8]; 4] = [b"Resources", b"MediaBox", b"CropBox", b"R
 // a whole and hold no reference to a page.
 const CARRIED_CATALOG_KEYS: [&[u8]; 5] = [b"Lang", b"Metadata", b"PageLayout", b"PageMode", b"ViewerPreferences"];
 
+// Entries a blank page copies from its neighbour, so that both are shown at the same size.
+const BLANK_PAGE_KEYS: [&[u8]; 3] = [b"MediaBox", b"CropBox", b"Rotate"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageRef {
     pub source_index: usize,
@@ -132,6 +135,34 @@ pub fn compose(sources: &[&Document], pages: &[PageRef]) -> AppResult<Document> 
     output.prune_objects();
     output.renumber_objects();
     Ok(output)
+}
+
+// Inserts an empty page at `position` (0-based) of a composed document. It takes the size of
+// the page before it, or of the page after it when it comes first.
+pub fn insert_blank_page(document: &mut Document, position: usize) -> AppResult<()> {
+    let pages_id = document.catalog()?.get(b"Pages")?.as_reference()?;
+    let kids = document.get_dictionary(pages_id)?.get(b"Kids")?.as_array()?;
+    let position = position.min(kids.len());
+    let neighbour_id = kids
+        .get(position.saturating_sub(1))
+        .ok_or_else(|| AppError::InvalidArgument("a blank page needs a page next to it".into()))?
+        .as_reference()?;
+    let neighbour = document.get_dictionary(neighbour_id)?;
+
+    let mut page = dictionary! { "Type" => "Page", "Parent" => pages_id, "Resources" => dictionary! {} };
+    for key in BLANK_PAGE_KEYS {
+        if let Ok(value) = neighbour.get(key) {
+            page.set(key.to_vec(), value.clone());
+        }
+    }
+    let page_id = document.add_object(page);
+
+    let pages = document.get_dictionary_mut(pages_id)?;
+    let kids = pages.get_mut(b"Kids")?.as_array_mut()?;
+    kids.insert(position, page_id.into());
+    let count = kids.len() as i64;
+    pages.set("Count", count);
+    Ok(())
 }
 
 // What a source contributes besides its page content, read after its objects were renumbered.
@@ -398,5 +429,27 @@ mod tests {
         let wrapped = output.get_dictionary(wrapped_id).unwrap();
         assert_eq!(wrapped.get(b"T").unwrap().as_str().unwrap(), b"name");
         assert_eq!(wrapped.get(b"Parent").unwrap().as_reference().unwrap(), form.get(b"Fields").unwrap().as_array().unwrap()[1].as_reference().unwrap());
+    }
+
+    #[test]
+    fn inserts_blank_pages_sized_like_their_neighbour() {
+        let source = sample_document("A", 2);
+        let mut output = compose(&[&source], &[page(0, 1), PageRef { source_index: 0, page_number: 2, extra_rotation: 90 }]).unwrap();
+        // One in front, one in the middle and one at the end of the final order.
+        insert_blank_page(&mut output, 0).unwrap();
+        insert_blank_page(&mut output, 2).unwrap();
+        insert_blank_page(&mut output, 4).unwrap();
+
+        assert_eq!(page_labels(&output), vec!["", "A1", "", "A2", ""]);
+        let rotations: Vec<i64> = (1..=5)
+            .map(|number| {
+                let dict = output.get_dictionary(page_id(&output, number)).unwrap();
+                assert!(dict.has(b"MediaBox"));
+                dict.get(b"Rotate").unwrap().as_i64().unwrap()
+            })
+            .collect();
+        assert_eq!(rotations, vec![0, 0, 0, 90, 90]);
+        let pages_id = output.catalog().unwrap().get(b"Pages").unwrap().as_reference().unwrap();
+        assert_eq!(output.get_dictionary(pages_id).unwrap().get(b"Count").unwrap().as_i64().unwrap(), 5);
     }
 }

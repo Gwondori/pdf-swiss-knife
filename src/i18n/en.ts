@@ -12,7 +12,7 @@ const en = {
         imageToPdf: { name: "Images to PDF", description: "Turn photos and scans into one PDF or one PDF per image." },
         merge: { name: "Merge PDFs", description: "Combine several PDFs into one, in the order you choose." },
         split: { name: "Split PDF", description: "Cut a PDF by page ranges, every N pages or page by page." },
-        pages: { name: "Edit pages", description: "Reorder, rotate and delete pages with drag and drop." },
+        pages: { name: "Edit pages", description: "Mix pages from several PDFs, then reorder, rotate, delete and add blank pages." },
         compress: { name: "Compress PDF", description: "Shrink file size by cleaning up and downsampling images." },
         security: { name: "Password", description: "Lock a PDF with AES-256 or remove a known password." },
         pdfToImage: { name: "PDF to images", description: "Export pages as PNG or JPEG files." },
@@ -73,6 +73,12 @@ const en = {
     pages: {
         hint: "Drag pages to reorder. Deleted pages are left out of the saved file.",
         restore: "Restore all",
+        blank: "Blank page",
+        insertBlank: "Insert a blank page after this one",
+        interleave: "Interleave",
+        interleaveHint: "Fronts in file A, backs in file B",
+        interleaveForward: "A1, B1, A2, B2 ...",
+        interleaveReversed: "A1, B last, A2 ... (backs scanned in reverse)",
         suffix: "edited",
     },
     compress: {

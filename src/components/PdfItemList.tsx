@@ -1,11 +1,10 @@
 // Drop zone plus the cards of the PDFs added so far.
-import { Alert, Button, Group, Text } from "@mantine/core";
+import { Button, Group, Text } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 
-import FileDropZone from "./FileDropZone";
+import PdfFileInput from "./PdfFileInput";
 import PdfItemCard from "./PdfItemCard";
 import SortableGrid from "./SortableGrid";
-import { PDF_EXTENSIONS } from "../lib/dialogs";
 import type { PdfItemList as PdfItemListState } from "../lib/usePdfItems";
 
 interface PdfItemListProps {
@@ -19,18 +18,7 @@ function PdfItemList({ list, ordered = false }: PdfItemListProps) {
 
     return (
         <>
-            <FileDropZone
-                extensions={PDF_EXTENSIONS}
-                filterName={t("common.pdfFilter")}
-                multiple
-                onFiles={list.addFiles}
-                compact={list.items.length > 0}
-            />
-            {list.failed.map((item) => (
-                <Alert key={item.id} color="red" withCloseButton onClose={() => list.remove(item.id)}>
-                    {item.path}: {item.error}
-                </Alert>
-            ))}
+            <PdfFileInput list={list} />
             {list.items.length > 0 && (
                 <>
                     <Group justify="space-between">

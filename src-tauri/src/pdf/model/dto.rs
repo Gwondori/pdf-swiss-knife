@@ -67,21 +67,31 @@ pub struct SplitRequest {
     pub output_dir: String,
 }
 
+// One page of the edited document.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PageOperation {
-    // 1-based page number in the source document.
-    pub page: u32,
-    // Clockwise degrees added to the page's current rotation.
-    #[serde(default)]
-    pub rotation: i32,
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PageOperation {
+    // A page taken from one of the request's sources.
+    #[serde(rename_all = "camelCase")]
+    Source {
+        // Index into `PageEditRequest::sources`.
+        #[serde(default)]
+        source: usize,
+        // 1-based page number in that source.
+        page: u32,
+        // Clockwise degrees added to the page's current rotation.
+        #[serde(default)]
+        rotation: i32,
+    },
+    // An empty page, sized like the page before it.
+    Blank,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageEditRequest {
-    pub source: PdfSource,
-    // New page order. Pages missing from the list are deleted.
+    pub sources: Vec<PdfSource>,
+    // New page order. Source pages missing from the list are deleted.
     pub pages: Vec<PageOperation>,
     pub output_path: String,
 }
@@ -205,6 +215,19 @@ mod tests {
         assert!(matches!(request.page_size, PageSizeMode::A4Fit { margin_mm } if margin_mm == 10.0));
         assert!(matches!(request.output, ImageToPdfOutput::Split { .. }));
         assert_eq!(request.images[0].rotation, 90);
+    }
+
+    #[test]
+    fn deserializes_page_operations() {
+        let request: PageEditRequest = serde_json::from_str(
+            r#"{"sources":[{"path":"a.pdf"},{"path":"b.pdf"}],
+                "pages":[{"kind":"source","source":1,"page":2,"rotation":90},{"kind":"blank"},{"kind":"source","page":1}],
+                "outputPath":"out.pdf"}"#,
+        )
+        .unwrap();
+        assert!(matches!(request.pages[0], PageOperation::Source { source: 1, page: 2, rotation: 90 }));
+        assert!(matches!(request.pages[1], PageOperation::Blank));
+        assert!(matches!(request.pages[2], PageOperation::Source { source: 0, page: 1, rotation: 0 }));
     }
 
     #[test]

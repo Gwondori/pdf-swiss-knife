@@ -33,13 +33,11 @@ export interface SplitRequest {
     outputDir: string;
 }
 
-export interface PageOperation {
-    page: number;
-    rotation: number;
-}
+// `source` is an index into PageEditRequest.sources.
+export type PageOperation = { kind: "source"; source: number; page: number; rotation: number } | { kind: "blank" };
 
 export interface PageEditRequest {
-    source: PdfSource;
+    sources: PdfSource[];
     pages: PageOperation[];
     outputPath: string;
 }

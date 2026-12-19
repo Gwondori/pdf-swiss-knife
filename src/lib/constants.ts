@@ -10,3 +10,5 @@ export const DEFAULT_RENDER_DPI = 150;
 export const MIN_RENDER_DPI = 36;
 export const MAX_RENDER_DPI = 600;
 export const DPI_PRESETS = [72, 150, 300];
+// Badge colours that tell the files of the page editor apart, reused in turn.
+export const FILE_COLORS = ["blue", "teal", "grape", "orange", "pink", "lime", "cyan", "red"];

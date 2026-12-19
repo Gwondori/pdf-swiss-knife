@@ -25,3 +25,11 @@
     transform: translateY(-2px);
     box-shadow: var(--mantine-shadow-md);
 }
+
+/* Stand-in for an empty page in the page editor. */
+.blank-page {
+    width: 84px;
+    height: 118px;
+    background-color: var(--mantine-color-white);
+    border: 1px dashed var(--mantine-color-gray-5);
+}
